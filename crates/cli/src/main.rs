@@ -3,10 +3,16 @@ use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use cottonmd_bases::{export_csv, parse_base_yaml, query_view_with_formulas};
 use cottonmd_graph::VaultGraph;
-use cottonmd_markdown::{parse_note, ParsedNote};
+use cottonmd_markdown::{
+    parse_note, render_markdown_to_html, rewrite_links_for_rename, ParsedNote,
+};
 use cottonmd_search::{IndexedDocument, SearchIndex};
-use cottonmd_vault::{EntryKind, Vault, VaultFile};
+use cottonmd_vault::{
+    daily_note_path, discover_plugins, render_template, sync_vault_with_remote, EntryKind, Vault,
+    VaultFile,
+};
 
 fn main() -> ExitCode {
     match run() {
@@ -150,6 +156,139 @@ fn run() -> Result<(), String> {
                 }
             }
         }
+        "mv" => {
+            if rest.len() < 2 {
+                return Err("usage: mv <old-path> <new-path>".into());
+            }
+            let old_path = &rest[0];
+            let new_path = &rest[1];
+            vault.rename_path(old_path, new_path).map_err(|e| e.to_string())?;
+            let updated_files = vault.list_files().map_err(|e| e.to_string())?;
+            let mut touched_files = 0usize;
+            let mut rewritten_links = 0usize;
+            for f in updated_files.iter().filter(|f| f.kind == EntryKind::Markdown) {
+                if let Ok(content) = vault.read_to_string(&f.relative_path) {
+                    let (new_content, count) = rewrite_links_for_rename(
+                        &content,
+                        &f.relative_path,
+                        old_path,
+                        new_path,
+                    );
+                    if count > 0 {
+                        vault
+                            .write_string(&f.relative_path, &new_content)
+                            .map_err(|e| e.to_string())?;
+                        touched_files += 1;
+                        rewritten_links += count;
+                    }
+                }
+            }
+            println!(
+                "Moved {old_path} -> {new_path} ({rewritten_links} links updated across {touched_files} files)"
+            );
+        }
+        "mkdir" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "usage: mkdir <folder-path>".to_string())?;
+            vault.create_folder(target).map_err(|e| e.to_string())?;
+            println!("Created folder {target}");
+        }
+        "rm" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "usage: rm <path>".to_string())?;
+            let trashed = vault.delete_to_trash(target).map_err(|e| e.to_string())?;
+            println!("Moved {target} to trash: {}", trashed.display());
+        }
+        "base" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "usage: base <file.base>".to_string())?;
+            let raw = vault.read_to_string(target).map_err(|e| e.to_string())?;
+            let base_spec = parse_base_yaml(&raw)?;
+            let (parsed, _) = index_vault(&vault, &files)?;
+            let notes: Vec<_> = files
+                .iter()
+                .filter(|f| f.kind == EntryKind::Markdown)
+                .filter_map(|f| parsed.get(&f.relative_path).map(|p| (f, p)))
+                .collect();
+            let mut view = base_spec.views[0].clone();
+            if view.filters.is_empty() {
+                view.filters = base_spec.filters.clone();
+            }
+            let rows = query_view_with_formulas(&view, &base_spec.formulas, &notes);
+            print!("{}", export_csv(&view.columns, &rows));
+        }
+        "daily" => {
+            let folder = rest.first().map(String::as_str).unwrap_or("Daily");
+            let path = daily_note_path(folder, "%Y-%m-%d");
+            if vault.read_to_string(&path).is_err() {
+                let stem = path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&path)
+                    .trim_end_matches(".md");
+                vault
+                    .write_string(&path, &format!("# {stem}\n\n"))
+                    .map_err(|e| e.to_string())?;
+            }
+            println!("{path}");
+        }
+        "template" => {
+            if rest.len() < 2 {
+                return Err("usage: template <template-path> <target-path>".into());
+            }
+            let tpl = vault.read_to_string(&rest[0]).map_err(|e| e.to_string())?;
+            let title = rest[1]
+                .rsplit('/')
+                .next()
+                .unwrap_or(&rest[1])
+                .trim_end_matches(".md");
+            let rendered = render_template(&tpl, title);
+            vault
+                .write_string(&rest[1], &rendered)
+                .map_err(|e| e.to_string())?;
+            println!("{}", rest[1]);
+        }
+        "quicklook" => {
+            let target = rest
+                .first()
+                .ok_or_else(|| "usage: quicklook <relative-path>".to_string())?;
+            let content = vault.read_to_string(target).map_err(|e| e.to_string())?;
+            print!("{}", render_markdown_to_html(&content, target));
+        }
+        "sync" => {
+            let remote_dir = rest
+                .first()
+                .ok_or_else(|| "usage: sync <remote-dir> [passphrase]".to_string())?;
+            let passphrase = rest
+                .get(1)
+                .cloned()
+                .or_else(|| env::var("COTTONMD_SYNC_PASSPHRASE").ok())
+                .ok_or_else(|| "passphrase required (arg or COTTONMD_SYNC_PASSPHRASE)".to_string())?;
+            let report = sync_vault_with_remote(&vault, std::path::Path::new(remote_dir), &passphrase)?;
+            println!(
+                "Synced: {} uploaded, {} downloaded, {} conflicts, {} unchanged",
+                report.uploaded.len(),
+                report.downloaded.len(),
+                report.conflicts.len(),
+                report.unchanged
+            );
+        }
+        "plugins" => {
+            let plugins = discover_plugins(&vault);
+            if plugins.is_empty() {
+                println!("No plugins installed in {}/plugins", vault.config_dir());
+            } else {
+                for (manifest, _) in plugins {
+                    println!(
+                        "{}\t{}\t({:?})\tenabled={}",
+                        manifest.id, manifest.version, manifest.capabilities, manifest.enabled
+                    );
+                }
+            }
+        }
         other => return Err(format!("unknown subcommand: {other} (run with --help)")),
     }
 
@@ -224,6 +363,15 @@ COMMANDS:
   deadends              List notes with no outgoing links
   unresolved            List broken/unresolved wikilinks
   tags                  List tags with note counts
-  tasks                 List Markdown checklist items"
+  tasks                 List Markdown checklist items
+  mv <old> <new>        Rename/move a file and rewrite incoming links
+  mkdir <folder>        Create a folder inside the vault
+  rm <path>             Move a file or folder to .cottonmd/trash
+  base <file.base>      Query a .base file and print CSV output
+  daily [folder]        Create (if missing) and print today's daily note path
+  template <tpl> <out>  Render a template into a target note
+  quicklook <path>      Render a standalone HTML preview for QuickLook
+  sync <dir> [pass]     Run E2E encrypted sync against a remote directory
+  plugins               List installed WASM plugins and capabilities"
     );
 }

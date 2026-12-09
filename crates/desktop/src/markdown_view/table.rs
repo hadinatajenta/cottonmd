@@ -84,15 +84,22 @@ fn show_table(ui: &mut Ui, context: &RenderContext, table: &Table) -> Option<Pre
         .inner_margin(Margin::symmetric(16, 8))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 8.0;
-            let width = column_width(ui.available_width(), table.headers.len());
-            show_header_row(ui, context, &table.headers, width);
-            for row in &table.rows {
-                ui.separator();
-                if let Some(row_action) = show_row(ui, context, row, width) {
-                    action = Some(row_action);
-                }
-            }
+            eframe::egui::ScrollArea::horizontal()
+                .id_salt(("md_table", ui.id(), table.headers.len(), table.rows.len()))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 8.0;
+                        let width = column_width(ui.available_width(), table.headers.len());
+                        show_header_row(ui, context, &table.headers, width);
+                        for row in &table.rows {
+                            ui.separator();
+                            if let Some(row_action) = show_row(ui, context, row, width) {
+                                action = Some(row_action);
+                            }
+                        }
+                    });
+                });
         });
     action
 }

@@ -138,11 +138,13 @@ pub fn show_row(ui: &mut Ui, pal: Palette, state: &AppState, row: &BaseRow) -> b
         .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, pal.border));
     let widths = column_widths(rect.width());
     let mut left = rect.left();
+    let parent_clip = ui.clip_rect();
     for (column_index, width) in widths.into_iter().enumerate() {
         let cell_rect =
             Rect::from_min_size(egui::pos2(left, rect.top()), Vec2::new(width, ROW_HEIGHT));
         left += width;
         ui.scope_builder(cell_builder(cell_rect), |cell_ui| {
+            cell_ui.set_clip_rect(cell_rect.intersect(parent_clip));
             row_cell(cell_ui, pal, state, row, column_index, response.hovered());
         });
     }
@@ -210,11 +212,16 @@ fn truncated_mono(ui: &mut Ui, text: &str, color: egui::Color32) {
 
 fn tag_cell(ui: &mut Ui, pal: Palette, raw_tags: &str) {
     let tags = split_tags(raw_tags);
+    let mut shown = 0usize;
     for tag in tags.iter().take(MAX_VISIBLE_TAGS) {
+        if ui.available_width() < 42.0 {
+            break;
+        }
         type_chip(ui, pal, tag);
+        shown += 1;
     }
-    if tags.len() > MAX_VISIBLE_TAGS {
-        pill_badge(ui, pal, &format!("+{}", tags.len() - MAX_VISIBLE_TAGS));
+    if tags.len() > shown && ui.available_width() >= 24.0 {
+        pill_badge(ui, pal, &format!("+{}", tags.len() - shown));
     }
 }
 

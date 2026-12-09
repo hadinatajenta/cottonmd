@@ -1,13 +1,79 @@
 use eframe::egui::{
-    self, Align2, CornerRadius, Frame, Margin, Rect, Response, RichText, Sense, Shadow,
-    Stroke, StrokeKind, Ui, Vec2,
+    self, text::LayoutJob, text::TextWrapping, Align2, Color32, CornerRadius, Frame, Margin, Rect,
+    Response, RichText, Sense, Shadow, Stroke, StrokeKind, TextFormat, Ui, Vec2,
 };
 
-use crate::theme::{semibold, Palette, RADIUS_BADGE, RADIUS_CARD, RADIUS_CONTROL};
+use crate::theme::{contrast_text_on, semibold, Palette, RADIUS_BADGE, RADIUS_CARD, RADIUS_CONTROL};
 
 const DOT_GRID_SPACING: f32 = 22.0;
 const DOT_RADIUS: f32 = 1.0;
 const TREE_INDENT: f32 = 16.0;
+pub const CONTROL_HEIGHT: f32 = 30.0;
+pub const COMPACT_HEIGHT: f32 = 24.0;
+
+pub fn text_input<'a>(
+    text: &'a mut String,
+    hint: &str,
+    width: f32,
+    pal: Palette,
+) -> egui::TextEdit<'a> {
+    egui::TextEdit::singleline(text)
+        .hint_text(RichText::new(hint).color(pal.text_faint))
+        .margin(Margin::symmetric(10, 6))
+        .min_size(Vec2::new(width, CONTROL_HEIGHT))
+        .desired_width(width)
+        .vertical_align(egui::Align::Center)
+}
+
+pub fn password_input<'a>(
+    text: &'a mut String,
+    hint: &str,
+    width: f32,
+    pal: Palette,
+) -> egui::TextEdit<'a> {
+    text_input(text, hint, width, pal).password(true)
+}
+
+pub fn compact_text_input<'a>(
+    text: &'a mut String,
+    hint: &str,
+    width: f32,
+    pal: Palette,
+) -> egui::TextEdit<'a> {
+    egui::TextEdit::singleline(text)
+        .hint_text(RichText::new(hint).color(pal.text_faint))
+        .margin(Margin::symmetric(8, 4))
+        .min_size(Vec2::new(width, COMPACT_HEIGHT + 2.0))
+        .desired_width(width)
+        .vertical_align(egui::Align::Center)
+}
+
+pub fn secondary_button(pal: Palette, label: &str) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(label.to_owned()).size(13.0).color(pal.text_primary))
+        .fill(pal.bg_elevated)
+        .stroke(Stroke::new(1.0, pal.border_strong))
+        .corner_radius(CornerRadius::same(RADIUS_CONTROL))
+        .min_size(Vec2::new(0.0, CONTROL_HEIGHT))
+}
+
+pub fn compact_button(pal: Palette, label: &str) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(label.to_owned()).size(12.0).color(pal.text_primary))
+        .small()
+        .fill(pal.bg_elevated)
+        .stroke(Stroke::new(1.0, pal.border))
+        .corner_radius(CornerRadius::same(RADIUS_CONTROL))
+        .min_size(Vec2::new(0.0, COMPACT_HEIGHT))
+}
+
+pub fn compact_accent_button(pal: Palette, label: &str) -> egui::Button<'static> {
+    let fg = contrast_text_on(pal.accent_fill);
+    egui::Button::new(RichText::new(label.to_owned()).font(semibold(12.0)).color(fg))
+        .small()
+        .fill(pal.accent_fill)
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(RADIUS_CONTROL))
+        .min_size(Vec2::new(0.0, COMPACT_HEIGHT))
+}
 
 pub fn card_frame(pal: Palette) -> Frame {
     Frame::new()
@@ -23,10 +89,6 @@ pub fn card_frame(pal: Palette) -> Frame {
         })
 }
 
-pub fn canvas_frame(pal: Palette) -> Frame {
-    Frame::new().fill(pal.canvas).inner_margin(Margin::same(8))
-}
-
 pub fn underline_tabs<T: Copy + PartialEq>(
     ui: &mut Ui,
     pal: Palette,
@@ -35,23 +97,30 @@ pub fn underline_tabs<T: Copy + PartialEq>(
 ) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 18.0;
+        ui.spacing_mut().item_spacing.x = if ui.available_width() < 220.0 { 11.0 } else { 16.0 };
         for (value, icon, label) in tabs {
             let is_active = *current == *value;
-            let color = if is_active { pal.text_primary } else { pal.text_muted };
             let text = if icon.is_empty() {
                 (*label).to_owned()
             } else {
                 format!("{icon}  {label}")
             };
-            let galley = ui.painter().layout_no_wrap(
-                text,
-                if is_active { semibold(13.5) } else { egui::FontId::proportional(13.5) },
-                color,
-            );
-            let size = Vec2::new(galley.size().x, galley.size().y + 12.0);
+            let font = if is_active {
+                semibold(13.5)
+            } else {
+                egui::FontId::proportional(13.5)
+            };
+            let measure = ui
+                .painter()
+                .layout_no_wrap(text.clone(), font.clone(), pal.text_primary);
+            let size = Vec2::new(measure.size().x, measure.size().y + 12.0);
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-            let text_color = if response.hovered() { pal.text_primary } else { color };
+            let text_color = if is_active || response.hovered() {
+                pal.text_primary
+            } else {
+                pal.text_muted
+            };
+            let galley = ui.painter().layout_no_wrap(text, font, text_color);
             ui.painter().galley(
                 egui::pos2(rect.left(), rect.top() + 4.0),
                 galley,
@@ -122,13 +191,8 @@ pub fn search_field(
     let width = ui.available_width();
     let height = 32.0;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(RADIUS_CONTROL),
-        pal.bg_editor,
-        Stroke::new(1.0, pal.border_strong),
-        StrokeKind::Inside,
-    );
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(RADIUS_CONTROL), pal.bg_code);
     ui.painter().text(
         rect.left_center() + Vec2::new(10.0, 0.0),
         Align2::LEFT_CENTER,
@@ -141,13 +205,34 @@ pub fn search_field(
         rect.min + Vec2::new(32.0, 2.0),
         rect.max - Vec2::new(hint_width + 6.0, 2.0),
     );
-    let response = ui.put(
-        edit_rect,
-        egui::TextEdit::singleline(query)
-            .hint_text(RichText::new(hint).color(pal.text_muted))
-            .frame(false)
-            .desired_width(edit_rect.width())
-            .vertical_align(egui::Align::Center),
+    let response = ui
+        .scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(edit_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                ui.spacing_mut().interact_size.y = edit_rect.height();
+                ui.add(
+                    egui::TextEdit::singleline(query)
+                        .hint_text(RichText::new(hint).color(pal.text_muted))
+                        .frame(false)
+                        .desired_width(edit_rect.width())
+                        .min_size(edit_rect.size())
+                        .vertical_align(egui::Align::Center),
+                )
+            },
+        )
+        .inner;
+    let border_stroke = if response.has_focus() {
+        Stroke::new(1.5, pal.accent)
+    } else {
+        Stroke::new(1.0, pal.border_strong)
+    };
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(RADIUS_CONTROL),
+        border_stroke,
+        StrokeKind::Inside,
     );
     if !shortcut_hint.is_empty() {
         let badge_rect = Rect::from_center_size(
@@ -179,28 +264,6 @@ pub fn icon_button(ui: &mut Ui, pal: Palette, icon: &str, tooltip: &str) -> Resp
         icon,
         egui::FontId::proportional(17.0),
         if response.hovered() { pal.text_primary } else { pal.text_muted },
-    );
-    response
-        .on_hover_text(tooltip)
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-pub fn outlined_icon_button(ui: &mut Ui, pal: Palette, icon: &str, tooltip: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
-    let fill = if response.hovered() { pal.bg_elevated } else { pal.bg_editor };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(RADIUS_CONTROL),
-        fill,
-        Stroke::new(1.0, pal.border_strong),
-        StrokeKind::Inside,
-    );
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        icon,
-        egui::FontId::proportional(18.0),
-        pal.text_primary,
     );
     response
         .on_hover_text(tooltip)
@@ -253,28 +316,75 @@ pub fn tree_row(ui: &mut Ui, pal: Palette, row: &TreeRow) -> Response {
             pal.text_muted,
         );
     }
+    let (icon_offset, label_offset) = if row.is_expanded.is_none() && row.depth == 0 {
+        (10.0, 26.0)
+    } else {
+        (24.0, 40.0)
+    };
     let icon_color = if row.is_accented { pal.accent } else { pal.text_muted };
     painter.text(
-        egui::pos2(content_left + 24.0, rect.center().y),
+        egui::pos2(content_left + icon_offset, rect.center().y),
         Align2::CENTER_CENTER,
         row.icon,
         egui::FontId::proportional(15.0),
         icon_color,
     );
-    let label_font = if row.is_selected { semibold(13.5) } else { egui::FontId::proportional(13.5) };
-    painter.text(
-        egui::pos2(content_left + 40.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        row.label,
-        label_font,
+    let label_left = content_left + label_offset;
+    let meta_right = rect.right() - 8.0;
+    let total_text_w = (meta_right - label_left).max(20.0);
+    let min_label_w = 84.0_f32.min(total_text_w);
+    let avail_for_meta = (total_text_w - min_label_w - 8.0).max(0.0);
+    let show_meta = !row.meta.is_empty()
+        && (avail_for_meta >= 48.0 || (avail_for_meta >= 20.0 && row.meta.chars().count() <= 5));
+    let meta_galley = if show_meta {
+        let max_meta_w = avail_for_meta.min(rect.width() * 0.42);
+        let mut job = LayoutJob::single_section(
+            row.meta.to_owned(),
+            TextFormat::simple(egui::FontId::proportional(12.0), pal.text_muted),
+        );
+        job.wrap = TextWrapping {
+            max_width: max_meta_w,
+            max_rows: 1,
+            break_anywhere: true,
+            overflow_character: Some('…'),
+        };
+        Some(painter.layout_job(job))
+    } else {
+        None
+    };
+    let meta_left = meta_galley
+        .as_ref()
+        .map_or(meta_right, |g| meta_right - g.size().x - 8.0);
+    let label_max_w = (meta_left - label_left).max(20.0);
+    let label_font = if row.is_selected {
+        semibold(13.5)
+    } else {
+        egui::FontId::proportional(13.5)
+    };
+    let mut label_job = LayoutJob::single_section(
+        row.label.to_owned(),
+        TextFormat::simple(label_font, pal.text_primary),
+    );
+    label_job.wrap = TextWrapping {
+        max_width: label_max_w,
+        max_rows: 1,
+        break_anywhere: true,
+        overflow_character: Some('…'),
+    };
+    let label_galley = painter.layout_job(label_job);
+    let clipped = painter.with_clip_rect(rect);
+    clipped.galley(
+        egui::pos2(label_left, rect.center().y - label_galley.size().y * 0.5),
+        label_galley,
         pal.text_primary,
     );
-    if !row.meta.is_empty() {
-        painter.text(
-            egui::pos2(rect.right() - 8.0, rect.center().y),
-            Align2::RIGHT_CENTER,
-            row.meta,
-            egui::FontId::proportional(12.0),
+    if let Some(meta_g) = meta_galley {
+        clipped.galley(
+            egui::pos2(
+                meta_right - meta_g.size().x,
+                rect.center().y - meta_g.size().y * 0.5,
+            ),
+            meta_g,
             pal.text_muted,
         );
     }
@@ -322,6 +432,85 @@ pub fn empty_state(ui: &mut Ui, pal: Palette, icon: &str, message: &str) {
     });
 }
 
+pub fn ribbon_button(
+    ui: &mut Ui,
+    pal: Palette,
+    icon: &str,
+    tooltip: &str,
+    active: bool,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+    let inverted_dark_ribbon =
+        crate::theme::contrast_text_on(pal.bg_ribbon) == Color32::WHITE
+            && crate::theme::contrast_text_on(pal.bg_editor) != Color32::WHITE;
+    if inverted_dark_ribbon {
+        if active {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(RADIUS_CONTROL), pal.accent);
+        } else if response.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(RADIUS_CONTROL),
+                Color32::from_white_alpha(28),
+            );
+        }
+    } else if active {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(RADIUS_CONTROL), pal.accent_soft);
+    } else if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(RADIUS_CONTROL), pal.bg_elevated);
+    }
+    let icon_color = if inverted_dark_ribbon {
+        if active || response.hovered() {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(217, 226, 233)
+        }
+    } else if active {
+        pal.accent
+    } else if response.hovered() {
+        pal.text_primary
+    } else {
+        pal.text_muted
+    };
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        icon,
+        egui::FontId::proportional(18.0),
+        icon_color,
+    );
+    response
+        .on_hover_text(tooltip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+pub fn hotkey_badge(ui: &mut Ui, pal: Palette, shortcut: &str) {
+    if shortcut.is_empty() {
+        return;
+    }
+    let galley = ui.painter().layout_no_wrap(
+        shortcut.to_owned(),
+        egui::FontId::monospace(11.0),
+        pal.text_muted,
+    );
+    let size = galley.size() + Vec2::new(12.0, 6.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(RADIUS_BADGE),
+        pal.bg_elevated,
+        Stroke::new(1.0, pal.border_strong),
+        StrokeKind::Inside,
+    );
+    ui.painter().galley(
+        rect.center() - galley.size() / 2.0,
+        galley,
+        pal.text_muted,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,5 +519,48 @@ mod tests {
     fn dot_grid_offset_wraps_into_spacing() {
         assert!((-5.0_f32).rem_euclid(DOT_GRID_SPACING) < DOT_GRID_SPACING);
         assert!((DOT_GRID_SPACING * 3.0 + 4.0).rem_euclid(DOT_GRID_SPACING) - 4.0 < 1e-3);
+    }
+
+    #[test]
+    fn search_field_does_not_expand_narrow_side_panel() {
+        let ctx = egui::Context::default();
+        let pal = Palette::dark();
+        let mut query = String::new();
+        let raw = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(800.0, 600.0))),
+            ..Default::default()
+        };
+        let panel_id = egui::Id::new("test_files_panel");
+        let mut panel_w = 0.0;
+        // Frame 1: initial render, then shrink PanelState to 180px (simulating drag left)
+        let _ = ctx.run(raw.clone(), |ctx| {
+            egui::SidePanel::left(panel_id)
+                .resizable(true)
+                .default_width(240.0)
+                .min_width(180.0)
+                .max_width(440.0)
+                .show(ctx, |ui| {
+                    search_field(ui, pal, &mut query, "Filter files...", "/");
+                });
+        });
+        ctx.data_mut(|d| {
+            let state = egui::containers::panel::PanelState {
+                rect: Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(180.0, 600.0)),
+            };
+            d.insert_temp(panel_id, state);
+        });
+        // Frame 2: verify panel stays at 180px and does not snap back wider
+        let _ = ctx.run(raw, |ctx| {
+            let resp = egui::SidePanel::left(panel_id)
+                .resizable(true)
+                .default_width(240.0)
+                .min_width(180.0)
+                .max_width(440.0)
+                .show(ctx, |ui| {
+                    search_field(ui, pal, &mut query, "Filter files...", "/");
+                });
+            panel_w = resp.response.rect.width();
+        });
+        assert!(panel_w <= 181.0, "SidePanel snapped back to {panel_w}");
     }
 }

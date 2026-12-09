@@ -246,6 +246,228 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&decoded).into_owned()
 }
 
+pub fn relative_path_between(source_path: &str, target_path: &str) -> String {
+    let from_dir = parent_segments(source_path);
+    let to_parts: Vec<&str> = target_path.split('/').filter(|s| !s.is_empty()).collect();
+    let mut common = 0usize;
+    while common < from_dir.len()
+        && common < to_parts.len().saturating_sub(1)
+        && from_dir[common] == to_parts[common]
+    {
+        common += 1;
+    }
+    let mut rel = Vec::new();
+    for _ in common..from_dir.len() {
+        rel.push("..");
+    }
+    rel.extend_from_slice(&to_parts[common..]);
+    rel.join("/")
+}
+
+pub fn rewrite_links_for_rename(
+    markdown: &str,
+    source_path: &str,
+    old_target: &str,
+    new_target: &str,
+) -> (String, usize) {
+    if old_target.eq_ignore_ascii_case(new_target) {
+        return (markdown.to_string(), 0);
+    }
+
+    let line_ending = if markdown.contains("\r\n") { "\r\n" } else { "\n" };
+    let trailing_newline = markdown.ends_with('\n');
+    let lines: Vec<&str> = markdown.lines().collect();
+    let mut out_lines: Vec<String> = Vec::with_capacity(lines.len());
+    let mut total_replacements = 0usize;
+    let mut idx = 0usize;
+
+    if lines.first().map(|l| l.trim()) == Some("---") {
+        out_lines.push((*lines[0]).to_string());
+        idx = 1;
+        while idx < lines.len() {
+            let line = lines[idx];
+            out_lines.push(line.to_string());
+            idx += 1;
+            if line.trim() == "---" || line.trim() == "..." {
+                break;
+            }
+        }
+    }
+
+    let mut in_fence = false;
+    while idx < lines.len() {
+        let line = lines[idx];
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+            out_lines.push(line.to_string());
+        } else if in_fence {
+            out_lines.push(line.to_string());
+        } else {
+            let (rewritten, count) =
+                rewrite_line_links(line, source_path, old_target, new_target);
+            total_replacements += count;
+            out_lines.push(rewritten);
+        }
+        idx += 1;
+    }
+
+    let mut result = out_lines.join(line_ending);
+    if trailing_newline && !lines.is_empty() {
+        result.push_str(line_ending);
+    }
+    (result, total_replacements)
+}
+
+fn rewrite_line_links(
+    line: &str,
+    source_path: &str,
+    old_target: &str,
+    new_target: &str,
+) -> (String, usize) {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0usize;
+    let mut in_code = false;
+    let mut count = 0usize;
+
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            in_code = !in_code;
+            out.push('`');
+            i += 1;
+            continue;
+        }
+        if !in_code && i + 1 < bytes.len() && bytes[i] == b'[' && bytes[i + 1] == b'[' {
+            let start = i + 2;
+            if let Some(rel_end) = line[start..].find("]]") {
+                let raw = &line[start..start + rel_end];
+                if let Some(new_raw) = rewrite_wikilink_raw(raw, old_target, new_target) {
+                    out.push_str("[[");
+                    out.push_str(&new_raw);
+                    out.push_str("]]");
+                    count += 1;
+                } else {
+                    out.push_str(&line[i..start + rel_end + 2]);
+                }
+                i = start + rel_end + 2;
+                continue;
+            }
+        }
+        if !in_code && bytes[i] == b'[' && !is_wikilink_bracket(bytes, i) {
+            if let Some(span) = parse_markdown_link_span(line, i) {
+                if let Some(new_href) =
+                    rewrite_markdown_href(span.href, source_path, old_target, new_target)
+                {
+                    out.push('[');
+                    out.push_str(span.display);
+                    out.push_str("](");
+                    out.push_str(&new_href);
+                    out.push(')');
+                    count += 1;
+                    i = span.end;
+                    continue;
+                }
+            }
+        }
+        let ch = line[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    (out, count)
+}
+
+fn rewrite_wikilink_raw(raw: &str, old_target: &str, new_target: &str) -> Option<String> {
+    if raw.is_empty() || raw.contains('[') {
+        return None;
+    }
+    let (link_part, alias_part) = match raw.split_once('|') {
+        Some((l, a)) => (l.trim(), Some(a)),
+        None => (raw.trim(), None),
+    };
+    let (target_part, subpath_part) = match link_part.split_once('#') {
+        Some((t, s)) => (t.trim(), Some(s)),
+        None => (link_part, None),
+    };
+    if !wikilink_matches_path(target_part, old_target) {
+        return None;
+    }
+
+    let replacement_target = if target_part.contains('/') {
+        strip_md_extension(new_target).to_string()
+    } else {
+        file_stem_str(new_target).to_string()
+    };
+
+    let mut rebuilt = replacement_target;
+    if let Some(sub) = subpath_part {
+        rebuilt.push('#');
+        rebuilt.push_str(sub);
+    }
+    if let Some(alias) = alias_part {
+        rebuilt.push('|');
+        rebuilt.push_str(alias);
+    }
+    Some(rebuilt)
+}
+
+fn wikilink_matches_path(target: &str, vault_path: &str) -> bool {
+    let key = target.trim().to_ascii_lowercase();
+    if key.is_empty() {
+        return false;
+    }
+    let rel = vault_path.to_ascii_lowercase();
+    if rel == key || rel.strip_suffix(".md") == Some(key.as_str()) {
+        return true;
+    }
+    !key.contains('/') && file_stem_str(&rel) == key
+}
+
+fn strip_md_extension(path: &str) -> &str {
+    path.strip_suffix(".md").unwrap_or(path)
+}
+
+fn file_stem_str(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name.rsplit_once('.') {
+        Some((stem, _)) => stem,
+        None => name,
+    }
+}
+
+fn rewrite_markdown_href(
+    href: &str,
+    source_path: &str,
+    old_target: &str,
+    new_target: &str,
+) -> Option<String> {
+    let resolved = resolve_relative_link(source_path, href)?;
+    if !resolved.eq_ignore_ascii_case(old_target) {
+        return None;
+    }
+    let new_rel = relative_path_between(source_path, new_target);
+    let trimmed = href.trim();
+    let fragment = trimmed
+        .split_once('#')
+        .map(|(_, frag)| {
+            let clean = frag.split_whitespace().next().unwrap_or(frag);
+            clean.trim_end_matches('>')
+        })
+        .filter(|s| !s.is_empty());
+
+    let mut target_with_frag = new_rel;
+    if let Some(frag) = fragment {
+        target_with_frag.push('#');
+        target_with_frag.push_str(frag);
+    }
+    if target_with_frag.contains(' ') {
+        Some(format!("<{target_with_frag}>"))
+    } else {
+        Some(target_with_frag)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,5 +528,34 @@ mod tests {
     #[test]
     fn percent_decode_keeps_invalid_sequences() {
         assert_eq!(percent_decode("a%20b%zz%"), "a b%zz%");
+    }
+
+    #[test]
+    fn rewrites_wikilinks_and_relative_links_skipping_code_and_frontmatter() {
+        let md = "\
+---
+title: OldNote
+---
+See [[OldNote#Heading|Alias]], ![[notes/OldNote]], and [doc](../notes/OldNote.md#sec).
+Skip `[[OldNote]]` and `[doc](../notes/OldNote.md)`.
+```md
+[[OldNote]]
+```
+Unrelated [[Other]].
+";
+        let (updated, count) = rewrite_links_for_rename(
+            md,
+            "folder/Current.md",
+            "notes/OldNote.md",
+            "archive/NewNote.md",
+        );
+        assert_eq!(count, 3);
+        assert!(updated.contains("[[NewNote#Heading|Alias]]"));
+        assert!(updated.contains("![[archive/NewNote]]"));
+        assert!(updated.contains("[doc](../archive/NewNote.md#sec)"));
+        assert!(updated.contains("`[[OldNote]]`"));
+        assert!(updated.contains("`[doc](../notes/OldNote.md)`"));
+        assert!(updated.contains("title: OldNote"));
+        assert!(updated.contains("[[Other]]"));
     }
 }

@@ -1,42 +1,19 @@
-use eframe::egui::{
-    self, Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Sense, Ui, UiBuilder, Vec2,
-};
+use eframe::egui::{self, Color32, CornerRadius, RichText, Sense, Stroke, Ui, Vec2};
 
 use crate::state::AppState;
-use crate::theme::{Palette, RADIUS_CONTROL};
-use crate::ui_kit::{canvas_frame, card_frame, pill_badge, section_label};
-
-#[derive(Clone, Copy)]
-pub enum PanelSide {
-    Left,
-    Right,
-}
-
-pub fn panel_frame(pal: Palette, side: PanelSide) -> Frame {
-    let margin = match side {
-        PanelSide::Left => Margin { left: 8, right: 0, top: 4, bottom: 8 },
-        PanelSide::Right => Margin { left: 0, right: 8, top: 4, bottom: 8 },
-    };
-    canvas_frame(pal).inner_margin(margin)
-}
-
-pub fn fixed_extent_card(ui: &mut Ui, pal: Palette, add_contents: impl FnOnce(&mut Ui)) {
-    let outer_rect = ui.available_rect_before_wrap();
-    let mut card_ui = ui.new_child(
-        UiBuilder::new()
-            .max_rect(outer_rect)
-            .layout(Layout::top_down(Align::Min)),
-    );
-    card_frame(pal).show(&mut card_ui, |ui| {
-        ui.set_min_size(ui.available_size());
-        ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-        add_contents(ui);
-    });
-    ui.allocate_rect(outer_rect, Sense::hover());
-}
+use crate::theme::{contrast_text_on, semibold, Palette, RADIUS_CONTROL};
+use crate::ui_kit::{pill_badge, section_label, CONTROL_HEIGHT};
 
 pub fn muted_text(ui: &mut Ui, pal: Palette, text: &str) {
-    ui.label(RichText::new(text).size(12.0).color(pal.text_muted));
+    ui.label(RichText::new(text).size(12.5).color(pal.text_muted));
+}
+
+pub fn setting_heading(ui: &mut Ui, pal: Palette, title: &str) {
+    ui.label(RichText::new(title).font(semibold(14.0)).color(pal.text_primary));
+}
+
+pub fn field_label(ui: &mut Ui, pal: Palette, label: &str) {
+    ui.label(RichText::new(label).size(12.5).color(pal.text_muted));
 }
 
 pub fn section_header(ui: &mut Ui, pal: Palette, title: &str, count: Option<usize>) {
@@ -49,7 +26,7 @@ pub fn section_header(ui: &mut Ui, pal: Palette, title: &str, count: Option<usiz
 }
 
 pub fn vertical_divider(ui: &mut Ui, pal: Palette) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(1.0, 22.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(1.0, 16.0), Sense::hover());
     ui.painter().rect_filled(rect, CornerRadius::ZERO, pal.border_strong);
 }
 
@@ -59,9 +36,12 @@ pub fn status_dot(ui: &mut Ui, color: Color32) {
 }
 
 pub fn accent_button(pal: Palette, label: &str) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(label.to_owned()).color(Color32::WHITE))
-        .fill(pal.accent)
+    let fg = contrast_text_on(pal.accent_fill);
+    egui::Button::new(RichText::new(label.to_owned()).font(semibold(13.0)).color(fg))
+        .fill(pal.accent_fill)
+        .stroke(Stroke::NONE)
         .corner_radius(CornerRadius::same(RADIUS_CONTROL))
+        .min_size(Vec2::new(0.0, CONTROL_HEIGHT))
 }
 
 pub fn pick_vault_folder(state: &mut AppState) {

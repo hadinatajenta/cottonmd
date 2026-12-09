@@ -3,15 +3,21 @@
 mod app;
 mod bases_view;
 mod canvas_view;
+mod commands;
+mod editor_view;
 mod file_tree;
 mod graph_view;
+mod image_cache;
+mod live_preview;
 mod markdown_view;
+mod pdf_view;
 mod shell;
 mod shortcuts;
 mod state;
 mod theme;
 mod ui_kit;
 mod vault_config;
+mod workspace;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -57,10 +63,15 @@ fn load_runtime_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result<()> {
-    let initial_vault = std::env::args()
-        .nth(1)
-        .filter(|argument| !argument.starts_with('-'))
-        .map(PathBuf::from);
+    let mut initial_vault = None;
+    let mut initial_uri = None;
+    for arg in std::env::args().skip(1) {
+        if arg.starts_with("cottonmd://") {
+            initial_uri = Some(arg);
+        } else if !arg.starts_with('-') && initial_vault.is_none() {
+            initial_vault = Some(PathBuf::from(arg));
+        }
+    }
 
     let icon = load_runtime_icon();
 
@@ -78,7 +89,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |creation_context| {
             theme::install_fonts(&creation_context.egui_ctx);
-            Ok(Box::new(CottonMdApp::new(initial_vault)))
+            Ok(Box::new(CottonMdApp::new(initial_vault, initial_uri)))
         }),
     )
 }

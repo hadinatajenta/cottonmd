@@ -74,10 +74,10 @@ ctx.saveGState()
 ctx.setShadow(
     offset: CGSize(width: 0, height: -14),
     blur: 28,
-    color: CGColor(srgbRed: 0.01, green: 0.04, blue: 0.12, alpha: 0.46)
+    color: CGColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.48)
 )
 ctx.addPath(squircle)
-ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.12, blue: 0.28, alpha: 1.0))
+ctx.setFillColor(CGColor(srgbRed: 0.145, green: 0.145, blue: 0.145, alpha: 1.0))
 ctx.fillPath()
 ctx.restoreGState()
 
@@ -85,7 +85,7 @@ ctx.saveGState()
 ctx.addPath(squircle)
 ctx.clip()
 
-let scale: CGFloat = 1.05
+let scale: CGFloat = 0.8
 let drawW = tileRect.width * scale
 let drawH = tileRect.height * scale
 let drawRect = CGRect(
@@ -97,8 +97,8 @@ let drawRect = CGRect(
 ctx.draw(cgSrc, in: drawRect)
 
 let sheenColors = [
-    CGColor(srgbRed: 0.92, green: 0.97, blue: 1.0, alpha: 0.16),
-    CGColor(srgbRed: 0.72, green: 0.88, blue: 1.0, alpha: 0.04),
+    CGColor(srgbRed: 1.0, green: 0.98, blue: 0.96, alpha: 0.09),
+    CGColor(srgbRed: 1.0, green: 0.96, blue: 0.92, alpha: 0.02),
     CGColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.0),
 ] as CFArray
 if let sheenGrad = CGGradient(colorsSpace: colorSpace, colors: sheenColors, locations: [0.0, 0.35, 0.72]) {
@@ -110,18 +110,18 @@ if let sheenGrad = CGGradient(colorsSpace: colorSpace, colors: sheenColors, loca
     )
 }
 
-let innerRimPath = makeSquirclePath(in: tileRect, inset: 3.0)
+let innerRimPath = makeSquirclePath(in: tileRect, inset: 2.5)
 ctx.saveGState()
 ctx.addPath(innerRimPath)
-ctx.setLineWidth(6.0)
+ctx.setLineWidth(4.0)
 ctx.replacePathWithStrokedPath()
 ctx.clip()
 
 let rimColors = [
-    CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.62),
-    CGColor(srgbRed: 0.72, green: 0.88, blue: 1.0, alpha: 0.28),
-    CGColor(srgbRed: 0.62, green: 0.80, blue: 0.98, alpha: 0.18),
-    CGColor(srgbRed: 0.88, green: 0.95, blue: 1.0, alpha: 0.40),
+    CGColor(srgbRed: 1.0, green: 0.98, blue: 0.95, alpha: 0.28),
+    CGColor(srgbRed: 0.85, green: 0.85, blue: 0.85, alpha: 0.10),
+    CGColor(srgbRed: 0.75, green: 0.75, blue: 0.75, alpha: 0.08),
+    CGColor(srgbRed: 0.95, green: 0.93, blue: 0.90, alpha: 0.18),
 ] as CFArray
 if let rimGrad = CGGradient(colorsSpace: colorSpace, colors: rimColors, locations: [0.0, 0.34, 0.68, 1.0]) {
     ctx.drawLinearGradient(
@@ -135,15 +135,15 @@ ctx.restoreGState()
 
 let fineRimPath = makeSquirclePath(in: tileRect, inset: 1.2)
 ctx.addPath(fineRimPath)
-ctx.setLineWidth(1.6)
-ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.30))
+ctx.setLineWidth(1.5)
+ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.18))
 ctx.strokePath()
 
 ctx.restoreGState()
 
 ctx.addPath(squircle)
 ctx.setLineWidth(1.5)
-ctx.setStrokeColor(CGColor(srgbRed: 0.02, green: 0.06, blue: 0.14, alpha: 0.34))
+ctx.setStrokeColor(CGColor(srgbRed: 0.0, green: 0.0, blue: 0.0, alpha: 0.42))
 ctx.strokePath()
 
 guard let outImage = ctx.makeImage() else {

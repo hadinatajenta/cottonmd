@@ -2,3 +2,6 @@
 /dist
 **/*.rs.bk
 .DS_Store
+sync-server/node_modules
+sync-server/.wrangler
+sync-server/.dev.vars

@@ -3,6 +3,7 @@ pub enum Emphasis {
     Normal,
     Bold,
     Strike,
+    Highlight,
 }
 
 pub fn split_emphasis(segment: &str) -> Vec<(Emphasis, &str)> {
@@ -28,12 +29,15 @@ pub fn split_emphasis(segment: &str) -> Vec<(Emphasis, &str)> {
 }
 
 fn find_opening_marker(rest: &str) -> Option<(usize, &'static str, Emphasis)> {
-    match (rest.find("**"), rest.find("~~")) {
-        (Some(bold), Some(strike)) if strike < bold => Some((strike, "~~", Emphasis::Strike)),
-        (Some(bold), _) => Some((bold, "**", Emphasis::Bold)),
-        (None, Some(strike)) => Some((strike, "~~", Emphasis::Strike)),
-        (None, None) => None,
-    }
+    let candidates = [
+        (rest.find("**"), "**", Emphasis::Bold),
+        (rest.find("~~"), "~~", Emphasis::Strike),
+        (rest.find("=="), "==", Emphasis::Highlight),
+    ];
+    candidates
+        .into_iter()
+        .filter_map(|(pos, marker, emp)| pos.map(|p| (p, marker, emp)))
+        .min_by_key(|(p, _, _)| *p)
 }
 
 #[cfg(test)]
@@ -52,5 +56,13 @@ mod tests {
             ]
         );
         assert_eq!(split_emphasis("**open"), vec![(Emphasis::Normal, "**open")]);
+        assert_eq!(
+            split_emphasis("a ==hi== b"),
+            vec![
+                (Emphasis::Normal, "a "),
+                (Emphasis::Highlight, "hi"),
+                (Emphasis::Normal, " b"),
+            ]
+        );
     }
 }

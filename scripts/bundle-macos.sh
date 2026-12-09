@@ -70,6 +70,17 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>dev.cottonmd.uri</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>cottonmd</string>
+            </array>
+        </dict>
+    </array>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

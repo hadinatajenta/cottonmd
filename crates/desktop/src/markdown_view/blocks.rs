@@ -72,7 +72,7 @@ pub fn heading(
     ui.label(
         RichText::new(text)
             .font(semibold(heading_size(level)))
-            .color(pal.text_primary),
+            .color(pal.heading),
     );
     if level == 1 {
         ui.add_space(4.0);
@@ -88,24 +88,35 @@ pub fn task_item(
     line: &str,
     index: usize,
 ) -> Option<BlockOutcome> {
-    let (is_checked, task_text) = parse_task_line(line.trim_start())?;
+    let trimmed = line.trim_start();
+    let (is_checked, task_text) = parse_task_line(trimmed)?;
+    let indent = line.len().saturating_sub(trimmed.len()) as f32 * INDENT_PER_SPACE;
     let pal = context.pal;
     let mut action = None;
-    ui.horizontal_wrapped(|ui| {
+    ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if indent > 0.0 {
+            ui.add_space(indent);
+        }
         if task_checkbox(ui, pal, is_checked) {
             action = Some(PreviewAction::ToggleTask(index + 1));
         }
-        if is_checked {
-            ui.label(
-                RichText::new(task_text)
-                    .size(BODY_SIZE)
-                    .line_height(Some(BODY_LINE_HEIGHT))
-                    .strikethrough()
-                    .color(pal.text_muted),
-            );
-        } else if let Some(link_action) = render_inline_line(ui, context, task_text) {
-            action = Some(link_action);
-        }
+        ui.vertical(|ui| {
+            if is_checked {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(task_text)
+                            .size(BODY_SIZE)
+                            .line_height(Some(BODY_LINE_HEIGHT))
+                            .strikethrough()
+                            .color(pal.text_muted),
+                    )
+                    .wrap(),
+                );
+            } else if let Some(link_action) = render_inline_line(ui, context, task_text) {
+                action = Some(link_action);
+            }
+        });
     });
     Some(BlockOutcome::consumed(index + 1, action))
 }
@@ -114,13 +125,13 @@ fn task_checkbox(ui: &mut Ui, pal: Palette, is_checked: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(CHECKBOX_SIZE), Sense::click());
     let corner = CornerRadius::same(5);
     if is_checked {
-        ui.painter().rect_filled(rect, corner, pal.accent);
+        ui.painter().rect_filled(rect, corner, pal.accent_fill);
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,
             egui_phosphor::regular::CHECK,
             egui::FontId::proportional(12.0),
-            egui::Color32::WHITE,
+            crate::theme::contrast_text_on(pal.accent_fill),
         );
     } else {
         let stroke_color = if response.hovered() {
@@ -151,7 +162,8 @@ pub fn bullet_item(
     let item_text = strip_bullet_marker(trimmed)?;
     let indent = line.len().saturating_sub(trimmed.len()) as f32 * INDENT_PER_SPACE;
     let mut action = None;
-    ui.horizontal_wrapped(|ui| {
+    ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
         ui.add_space(indent + 4.0);
         ui.label(
             RichText::new("•")
@@ -159,7 +171,9 @@ pub fn bullet_item(
                 .line_height(Some(BODY_LINE_HEIGHT))
                 .color(context.pal.text_muted),
         );
-        action = render_inline_line(ui, context, item_text);
+        ui.vertical(|ui| {
+            action = render_inline_line(ui, context, item_text);
+        });
     });
     Some(BlockOutcome::consumed(index + 1, action))
 }

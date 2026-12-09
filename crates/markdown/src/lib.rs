@@ -1,10 +1,22 @@
 use std::collections::BTreeMap;
 
+mod frontmatter;
+mod html;
 mod links;
+mod text_buffer;
 
+pub use frontmatter::{
+    infer_property_kind, link_unlinked_mention_in_line, remove_frontmatter_property,
+    set_frontmatter_list, set_frontmatter_property, PropertyKind,
+};
+pub use html::render_markdown_to_html;
 pub use links::{
-    is_external_link, parse_markdown_link_span, resolve_relative_link, LinkStyle, MarkdownLinkSpan,
-    WikiLink,
+    is_external_link, parse_markdown_link_span, relative_path_between, resolve_relative_link,
+    rewrite_links_for_rename, LinkStyle, MarkdownLinkSpan, WikiLink,
+};
+pub use text_buffer::{
+    extract_footnotes, extract_section, find_all_matches, replace_all_matches,
+    strip_markdown_comments, TextMatch,
 };
 use links::{extract_markdown_links, extract_wikilinks};
 

@@ -19,6 +19,17 @@ impl FolderTreeNode {
         cursor.files.push(relative_path.to_string());
     }
 
+    pub fn insert_folder(&mut self, relative_folder: &str) {
+        let trimmed = relative_folder.trim_matches('/');
+        if trimmed.is_empty() {
+            return;
+        }
+        let mut cursor = self;
+        for folder in trimmed.split('/').filter(|s| !s.is_empty()) {
+            cursor = cursor.subfolders.entry(folder.to_string()).or_default();
+        }
+    }
+
     pub fn file_count(&self) -> usize {
         self.files.len()
             + self
@@ -217,5 +228,21 @@ mod tests {
     fn parent_folder_of_root_file_is_empty() {
         assert_eq!(parent_folder("Root.md"), "");
         assert_eq!(parent_folder("A/B/C.md"), "A/B");
+    }
+
+    #[test]
+    fn empty_folder_appears_in_flattened_tree() {
+        let mut tree = FolderTreeNode::default();
+        tree.insert_folder("Empty/Nested");
+        let entries = flatten_tree(&tree, &BTreeSet::new());
+        assert_eq!(entries.len(), 2);
+        assert!(matches!(
+            &entries[0].kind,
+            TreeEntryKind::Folder { path, file_count: 0, .. } if path == "Empty"
+        ));
+        assert!(matches!(
+            &entries[1].kind,
+            TreeEntryKind::Folder { path, file_count: 0, .. } if path == "Empty/Nested"
+        ));
     }
 }
